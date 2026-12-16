@@ -23,7 +23,7 @@ export async function getJSON(url, opts = {}, tries = 8) {
         if (r.status === 404) return null;
         if (r.status === 429) await sleep(15000 * (i + 1));
       } catch { /* network error: retry */ }
-      await sleep(1500 * (i + 1));
+      await sleep((+process.env.LEADGEN_BACKOFF_MS || 1500) * (i + 1));
     }
     throw new Error('failed: ' + url);
   });
@@ -31,7 +31,7 @@ export async function getJSON(url, opts = {}, tries = 8) {
 export async function getText(url, opts = {}, tries = 6) {
   for (let i = 0; i < tries; i++) {
     try { const r = await fetch(url, { ...opts, headers: { 'User-Agent': UA, ...(opts.headers || {}) } }); if (r.ok) return await r.text(); if (r.status === 404) return null; } catch { /* retry */ }
-    await sleep(1500 * (i + 1));
+    await sleep((+process.env.LEADGEN_BACKOFF_MS || 1500) * (i + 1));
   }
   throw new Error('failed: ' + url);
 }

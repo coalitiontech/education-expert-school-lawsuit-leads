@@ -16,10 +16,30 @@
   const PER_CHAPTER = 60;
   let open = null; const showAll = new Set();
 
+  // ------------------------------------------------------------ source health
+  // meta.health comes from the collector: one status per source per scan.
+  const HL = M.health || null;
+  const LEVEL = { ok: 'ok', partial: 'note', delayed: 'note', capped: 'wait', paused: 'wait', down: 'bad', auth: 'bad', manual: 'manual' };
+  const SHORT = { ok: 'Connected', partial: 'Deferred lookups', delayed: 'Delayed', capped: 'Rate limited', paused: 'Waiting', down: 'Not responding', auth: 'Key refused', manual: 'Manual' };
+  const when = (t) => (t ? new Date(t).toLocaleString(M.locale || 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never');
+  // Collector details give times as 'YYYY-MM-DD HH:MM UTC'; show them in the reader's time.
+  const localTimes = (t) => String(t || '').replace(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/g, (m, d, h) => when(`${d}T${h}:00Z`));
+  const differs = (a, b) => a && b && Math.abs(Date.parse(a) - Date.parse(b)) > 60e3;
+  const mark = (status) => `<i class="st st-${LEVEL[status] || 'manual'}" aria-hidden="true"></i>`;
+  function healthLine() {
+    if (!HL) return '';
+    const auto = HL.sources.filter((x) => x.status !== 'manual');
+    const bad = auto.filter((x) => LEVEL[x.status] === 'bad'), wait = auto.filter((x) => LEVEL[x.status] === 'wait'), note = auto.filter((x) => LEVEL[x.status] === 'note');
+    const [st, text] = bad.length ? ['down', `${bad.length} source${bad.length > 1 ? 's' : ''} not responding`]
+      : wait.length ? ['capped', `${wait.length} source${wait.length > 1 ? 's' : ''} rate limited, earlier pull shown`]
+      : note.length ? ['partial', 'Sources connected, some lookups deferred'] : ['ok', 'Sources connected'];
+    return ` <span aria-hidden="true">&middot;</span> <a href="#sources" class="hlink">${mark(st)}${text}</a> <span class="muted">checked ${when(HL.at)}</span>`;
+  }
+
   // ------------------------------------------------------------ header
   function renderMeta() {
     $('sub').textContent = M.subtitle || '';
-    $('asof').innerHTML = `Snapshot ${date(M.asOf)} <span aria-hidden="true">&middot;</span> filed ${short(M.from)} to ${short(M.asOf)}`;
+    $('asof').innerHTML = `Snapshot ${date(M.asOf)} <span aria-hidden="true">&middot;</span> filed ${short(M.from)} to ${short(M.asOf)}${healthLine()}`;
     $('figs').innerHTML = cfg.figures(data.leads).map(([n, t]) => `<div><dd>${n0(n)}</dd><dt>${esc(t)}</dt></div>`).join('');
     $('footer').innerHTML = cfg.footer();
     if (M.sample) {
@@ -212,14 +232,30 @@
 
   // ------------------------------------------------------------ Sources and Scoring
   const host = (u) => esc(String(u || '').replace(/^https?:\/\//, '').replace(/\/$/, ''));
+  function renderHealth() {
+    if (!HL) return '';
+    const rows = HL.sources.map((x) => `<tr><td><b>${esc(x.name)}</b></td>
+      <td class="nowrap">${mark(x.status)}${esc(x.label)}</td>
+      <td class="nowrap">${x.status === 'manual' ? (x.dataFrom ? date(x.dataFrom.slice(0, 10)) : 'None yet') : when(x.lastOk)}${x.status !== 'manual' && differs(x.dataFrom, x.lastOk) ? `<span class="l2">showing pull of ${when(x.dataFrom)}</span>` : ''}</td>
+      <td class="num">${n0(x.leads)}</td>
+      <td class="wrap">${esc(localTimes(x.detail))}${x.calls ? `<span class="l2">${n0(x.calls)} API call${x.calls === 1 ? '' : 's'} this scan${x.waited ? `, ${n0(x.waited)} s waiting` : ''}</span>` : ''}</td></tr>`).join('');
+    const keys = HL.sources.map((x) => x.key);
+    const names = Object.fromEntries((data.sources || []).map((x) => [x.key, x.short || x.name]));
+    const runs = (HL.runs || []).map((r) => `<tr><td class="nowrap">${when(r.at)}</td>${keys.map((k) => `<td class="nowrap">${r.s[k] ? mark(r.s[k]) + esc(SHORT[r.s[k]] || r.s[k]) : ''}</td>`).join('')}<td class="num">${n0(r.leads)}</td></tr>`).join('');
+    return `<h3>Source status</h3>
+      <p>${esc(HL.schedule || '')} Last scan ${when(HL.at)}. When a source is down or over its rate limit, the page keeps the cases from its last good pull and says so here; short waits are waited out, and a long limit is left alone until it clears.</p>
+      <div class="scroll"><table class="ledger health"><thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Last good pull</th><th scope="col" class="num">Cases</th><th scope="col">Detail</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${runs ? `<h3>Recent scans</h3><div class="scroll"><table class="ledger health"><thead><tr><th scope="col">Scan</th>${keys.map((k) => `<th scope="col">${esc(names[k] || k)}</th>`).join('')}<th scope="col" class="num">Cases</th></tr></thead><tbody>${runs}</tbody></table></div>` : ''}`;
+  }
   function renderSources() {
     const used = (data.sources || []).map((s) => `<tr><td><b>${esc(s.name)}</b><span class="l2">${esc(s.area || '')}</span></td>
       <td>${esc(s.publisher)}<span class="l2"><a href="${esc(s.url)}" target="_blank" rel="noopener">${host(s.url)}</a></span></td>
       <td class="wrap">${esc(s.provides)}</td><td class="wrap">${esc(s.contact)}</td><td class="wrap">${esc(s.lag)}</td><td class="num">${n0(s.count)}</td></tr>`).join('');
     const skipped = (data.checked || []).map((s) => `<tr><td><b>${esc(s.name)}</b><span class="l2"><a href="${esc(s.url)}" target="_blank" rel="noopener">${host(s.url).slice(0, 48)}</a></span></td><td class="wrap">${esc(s.why)}</td></tr>`).join('');
     $('view-sources').innerHTML = `<h2>Sources</h2>
-      <p class="lede">${M.sample ? 'Lead counts below are from the sample data. ' : ''}Cases filed between ${date(M.from)} and ${date(M.asOf)}. The snapshot does not refresh on its own.</p>
+      <p class="lede">${M.sample ? 'Lead counts below are from the sample data. ' : ''}Cases filed between ${date(M.from)} and ${date(M.asOf)}. ${HL ? 'The page refreshes on its own twice a day.' : 'The snapshot does not refresh on its own.'}</p>
       ${M.dropped && (M.dropped.notAgainstSchool || M.dropped.duplicates) ? `<p>Left out of the count: ${n0(M.dropped.notAgainstSchool)} search results where no school is being sued (mostly districts suing social media and pharmacy benefit companies, and hospitals that share a university name), and ${n0(M.dropped.duplicates)} duplicate filings of the same case.</p>` : ''}
+      ${renderHealth()}
       <h3>Sources used</h3>
       <div class="scroll"><table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col">Publisher</th><th scope="col">What it provides</th><th scope="col">Contact fields</th><th scope="col">Freshness</th><th scope="col" class="num">Cases</th></tr></thead><tbody>${used}</tbody></table></div>
       <h3>Checked, paid or planned</h3>

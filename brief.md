@@ -83,12 +83,14 @@ Run these from the project folder (`education-expert-school-lawsuit-leads`). The
 | Re-grade after changing points | `node scripts/rescore.mjs` | Re-scores `data/leads.json` with no API calls |
 | Preview with real data | `node scripts/build.mjs --preview` | |
 | Publish build | `$env:SITE_PASSWORD='...'; node scripts/build.mjs` | Encrypted `docs/index.html`; refuses to run without a password |
+| Failure tests | `npm test` | 22 tests against a mock API |
+| Scheduled refresh | `.github/workflows/refresh.yml` | Twice a day; needs the SITE_PASSWORD and COURTLISTENER_TOKEN repository secrets |
 
 Scoring rules live in `scripts/model.mjs`, shared by the sample and real data. Real data on Dec 16, 2026: 162 cases, 12% A, 47% B, 27% C, 14% D. CourtListener caps API calls per minute, per hour and per day, so a full run with attorney lookups can hit the daily cap; rerun the next day and cached lookups are reused.
 
 ## Open items for the team
 
-1. A free CourtListener account and API token for source 1 (set `COURTLISTENER_TOKEN`). Without it the 30-day federal history and attorney names are missing.
+1. Done: CourtListener token in `.env` locally; it also needs adding as the COURTLISTENER_TOKEN repository secret for the scheduled job.
 2. Someone on a US connection signed in to NJ eCourts to run the first state export, or a decision on a paid provider.
-3. Snapshot date: currently Dec 16, 2026, window Nov 16 to Dec 16.
-4. Password for the published page.
+3. Window: the 30 days up to each scan, refreshed twice a day.
+4. Done: password set (shared in chat only); also needed as the SITE_PASSWORD repository secret.

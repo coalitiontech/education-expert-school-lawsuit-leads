@@ -60,6 +60,17 @@ h1, h2, h3 { color: var(--ink); margin: 0; font-family: var(--sans); }
 .tabs a:hover { color: var(--ink); }
 .tabs a.on { color: var(--ink); border-bottom-color: var(--brass); }
 .asof { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+/* source status: a small square marker beside a plain-word label; the words carry the meaning */
+.st { display: inline-block; width: 8px; height: 8px; margin-right: 7px; vertical-align: 0; border-radius: 1px; }
+.st-ok { background: #3f7d52; }
+.st-note { background: var(--brass); }
+.st-wait { background: #b5761b; }
+.st-bad { background: #a83a2c; }
+.st-manual { background: var(--rule-strong); }
+.tabs a.hlink, .hlink { color: var(--text); text-decoration: none; padding: 0; border: 0; font: 400 12.5px var(--sans); letter-spacing: 0; text-transform: none; }
+.tabs a.hlink:hover, .hlink:hover { color: var(--ink); text-decoration: underline; }
+.nowrap { white-space: nowrap; }
+.health td { vertical-align: top; }
 
 /* ---------- controls ---------- */
 #view-cases { padding: 20px 32px 48px; }

@@ -5,11 +5,20 @@
 //   node scripts/collect.mjs --as-of 2026-12-16 [--days 30]
 //   COURTLISTENER_TOKEN=... node scripts/collect.mjs --as-of 2026-12-16
 //
+// Runs unattended twice a day (.github/workflows/refresh.yml). How it handles trouble:
+//   short wait (per-minute limit, a 429 asking for up to LEADGEN_MAX_WAIT s): waits, carries on
+//   long wait (hourly or daily cap): stops calling, records when the cap clears, and later
+//     scans skip the API until then, so no calls are wasted against a closed limit
+//   API down, errors or a refused key: retries with backoff, then gives up for this scan
+//   any of these: the source's last good pull (.cache/last-good/) fills in, and the page says so
+// Each source's status goes into meta.health for the dashboard and into .cache/health.json.
+// Exit codes: 0 fine or handled; 2 nothing to publish; 4 published but a person should look.
+//
 // Sources (see brief.md):
 //   courtlistener  Federal district courts via CourtListener's RECAP archive of PACER (free token)
 //   njd-rss        U.S. District Court for New Jersey live docket feed (free, last ~24 h, archived per run)
 //   nj-state       NJ Superior Court cases exported by hand from eCourts (data/input/nj-ecourts.csv)
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, stat, appendFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { arg, getText, sleep, csvFile, title, isEntity } from './lib.mjs';
 import { CLIENT, isSchool, schoolKind, splitCaption, initials, minorPlaintiff, classify, OFF_TOPIC_NOS, parseAttorney, finalize, summary } from './model.mjs';
@@ -29,27 +38,45 @@ const exists = (p) => readFile(p).then(() => true, () => false);
 
 // ============================================================ SOURCES
 const COURTS_STATE = (id) => ({ nmid: 'MP', gud: 'GU', vid: 'VI', prd: 'PR', dcd: 'DC' }[id] || (id || '').slice(0, 2).toUpperCase());
-const CL = 'https://www.courtlistener.com/api/rest/v4';
+const CL = process.env.COURTLISTENER_BASE || 'https://www.courtlistener.com/api/rest/v4';
+const NJD_RSS = process.env.NJD_RSS_URL || 'https://ecf.njd.uscourts.gov/cgi-bin/rss_outside.pl';
 const CL_TOKEN = process.env.COURTLISTENER_TOKEN;
-// CourtListener allows 5 API calls a minute on a standard token. One call every 12.5 s,
-// and on a 429 wait for the Retry-After the server sends.
+// CourtListener allows 5 API calls a minute on a standard token, plus hourly and daily caps.
 const CL_GAP = +(process.env.COURTLISTENER_GAP_MS || 12500);
+const MAX_WAIT = +(process.env.LEADGEN_MAX_WAIT || 600); // seconds: longer waits end the scan for that source
+const TRIES = +(process.env.LEADGEN_TRIES || 6);         // tries per call on errors and short waits
 const ENRICH = +arg('--enrich', 25); // dockets to look up for attorney phone, email, address and side
-let clLast = 0, clCalls = 0;
+// Clock, overridable so tests can step past a rate limit without waiting a day.
+const T0 = Date.now(), FAKE = process.env.LEADGEN_NOW ? Date.parse(process.env.LEADGEN_NOW) : 0;
+const NOW = () => (FAKE ? FAKE + (Date.now() - T0) : Date.now());
+const dur = (ms) => (ms < 90e3 ? `${Math.round(ms / 1e3)} s` : ms < 90 * 60e3 ? `${Math.round(ms / 60e3)} min` : `${(ms / 36e5).toFixed(1).replace(/\.0$/, '')} hours`);
+// What happened to each source this scan.
+const RUN = {};
+const runOf = (k) => (RUN[k] ||= { calls: 0, waited: 0, notes: [] });
+const trouble = (kind, msg, extra = {}) => Object.assign(new Error(msg), { kind, ...extra });
+let clLast = 0;
 async function clGet(url) {
-  for (let i = 0; i < 6; i++) {
+  const st = runOf('courtlistener'); let last = 'no answer';
+  for (let i = 0; i < TRIES; i++) {
     const wait = clLast + CL_GAP - Date.now(); if (wait > 0) await sleep(wait);
-    clLast = Date.now(); clCalls++;
+    clLast = Date.now(); st.calls++;
     const r = await fetch(url, { headers: { Authorization: `Token ${CL_TOKEN}`, Accept: 'application/json' } }).catch(() => null);
     if (r && r.ok) return r.json();
-    if (r && (r.status === 401 || r.status === 403)) throw new Error(`CourtListener refused the token (${r.status}). Check COURTLISTENER_TOKEN in .env`);
+    if (r && (r.status === 401 || r.status === 403)) throw trouble('auth', `CourtListener refused the token (HTTP ${r.status})`);
     if (r && r.status === 404) return null;
-    const ra = r && +r.headers.get('retry-after');
-    const pause = (ra ? ra * 1000 : CL_GAP) + 1000;
-    console.log(`courtlistener: ${r ? r.status : 'network error'}, waiting ${Math.round(pause / 1000)} s`);
+    last = r ? `HTTP ${r.status}` : 'network error';
+    let pause;
+    if (r && r.status === 429) {
+      const ra = +r.headers.get('retry-after');
+      pause = (ra ? ra * 1000 : 60e3) + 1000;
+      // A long wait is the hourly or daily cap: stop, and remember when it clears.
+      if (pause > MAX_WAIT * 1000) throw trouble('cap', `rate limit reached; the API asked to wait ${dur(pause)}`, { retryAt: NOW() + pause });
+    } else pause = Math.min(CL_GAP * 2 ** i, 120e3); // server error or no connection: back off
+    st.waited += pause;
+    console.log(`courtlistener: ${last}, waiting ${dur(pause)}`);
     await sleep(pause);
   }
-  throw new Error('courtlistener: gave up on ' + url);
+  throw trouble('down', `CourtListener did not answer after ${TRIES} tries (${last})`);
 }
 const CL_CACHE = new URL('../.cache/cl-attorneys/', import.meta.url);
 
@@ -63,7 +90,7 @@ const SOURCES = [
     contact: 'Attorneys of record with firm, address, phone and email as filed on the docket, where the docket is in the archive',
     lag: 'New cases appear within a day of the court RSS feed. Attorney lists fill in as dockets are added to the archive.',
     fetch: async (w) => {
-      if (!CL_TOKEN) { console.log('courtlistener: COURTLISTENER_TOKEN not set, skipped (free token: courtlistener.com/sign-in, then Profile > API)'); return []; }
+      if (!CL_TOKEN) throw trouble('auth', 'COURTLISTENER_TOKEN is not set (free token: courtlistener.com, Profile, API)');
       const queries = [
         'suitNature:"Civil Rights: Education"',
         'caseName:("board of education" OR "school district" OR "public schools" OR "regional school" OR "board of trustees" OR "charter school" OR "school board")',
@@ -87,17 +114,26 @@ const SOURCES = [
       await mkdir(CL_CACHE, { recursive: true });
       const pri = (r) => { const st = COURTS_STATE(r.court_id); const { plaintiff, defendant } = splitCaption(r.caseName); return (st === 'NJ' ? 100 : ['NY', 'PA'].includes(st) ? 50 : 0) + (schoolKind(isSchool(defendant) ? defendant : plaintiff) === 'k12' ? 20 : 0) + (/448/.test(r.suitNature || '') ? 10 : 0) + ((r.firm || []).length ? 5 : 0) + (r.dateFiled || '').slice(5, 10).replace('-', '') / 1e4; };
       const ranked = [...list].sort((a, b) => pri(b) - pri(a));
-      let looked = 0, cached = 0;
+      let looked = 0, cached = 0, stopped = null;
       for (const r of ranked) {
         const f = new URL(`${r.docket_id}.json`, CL_CACHE);
         try { r._att = JSON.parse(await readFile(f, 'utf8')); cached++; continue; } catch { /* not cached */ }
-        if (looked >= ENRICH) continue;
-        const d = await clGet(`${CL}/attorneys/?docket=${r.docket_id}`);
+        if (looked >= ENRICH || stopped) continue;
+        let d;
+        try { d = await clGet(`${CL}/attorneys/?docket=${r.docket_id}`); } catch (e) {
+          // The cases are in hand; only the extra attorney detail waits for the next scan.
+          if (e.kind !== 'cap' && e.kind !== 'down') throw e;
+          stopped = e; const st = runOf('courtlistener');
+          st.partial = true; if (e.retryAt) st.retryAt = e.retryAt;
+          st.notes.push(`Attorney lookups stopped after ${looked} of ${ENRICH}: ${e.message}. The next scan continues them.`);
+          console.log(`courtlistener: ${e.message}; attorney lookups continue next scan`); continue;
+        }
         r._att = d?.results || []; looked++;
         await writeFile(f, JSON.stringify(r._att));
-        console.log(`courtlistener: attorneys ${looked}/${ENRICH} (${r.caseName.slice(0, 50)})`);
+        // Counts only: logs of the scheduled run are public, so no case names.
+        console.log(`courtlistener: attorneys ${looked}/${ENRICH}`);
       }
-      console.log(`courtlistener: ${list.length} cases, attorney details for ${looked + cached} (${cached} from cache), ${clCalls} API calls`);
+      console.log(`courtlistener: ${list.length} cases, attorney details for ${looked + cached} (${cached} from cache), ${runOf('courtlistener').calls} API calls`);
       return list;
     },
     map: (r) => {
@@ -162,7 +198,10 @@ const SOURCES = [
     fetch: async (w) => {
       const ARCH = new URL('../.cache/njd-rss-archive.json', import.meta.url);
       let arch = {}; try { arch = JSON.parse(await readFile(ARCH, 'utf8')); } catch { /* first run */ }
-      const xml = await getText('https://ecf.njd.uscourts.gov/cgi-bin/rss_outside.pl').catch(() => '');
+      // A feed that does not answer is not fatal: the archive of earlier scans still counts.
+      const xml = await getText(NJD_RSS, {}, TRIES).catch(() => null);
+      const st = runOf('njd-rss'); st.calls = 1;
+      if (xml == null) st.error = trouble('down', 'The court feed did not answer');
       const ent = (s) => s.replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16))).replace(/&amp;/g, '&').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
       const tag = (s, t) => ent((s.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`)) || [])[1] || '');
       let added = 0;
@@ -174,6 +213,11 @@ const SOURCES = [
       await mkdir(new URL('../.cache/', import.meta.url), { recursive: true });
       await writeFile(ARCH, JSON.stringify(arch));
       console.log(`njd-rss: ${added} new entries, ${Object.keys(arch).length} in archive`);
+      const items = xml ? (xml.match(/<item>/g) || []).length : 0;
+      const newest = Object.values(arch).reduce((m, e) => (e.date > m ? e.date : m), '');
+      if (xml != null && !items) st.notes.push('The feed answered with no entries.');
+      st.newest = newest; st.archived = Object.keys(arch).length;
+      if (newest && (NOW() - Date.parse(newest + 'T00:00:00Z')) / 864e5 > 4) st.delayed = `Newest feed entry is from ${newest}; the feed may have stalled.`;
       // One row per case: the earliest qualifying entry in the window.
       const byCase = new Map();
       for (const e of Object.values(arch)) {
@@ -216,7 +260,12 @@ const SOURCES = [
     contact: 'Attorneys of record as shown in the eCourts case jacket',
     lag: 'As fresh as the last manual export. The portal needs a registered account and a reCAPTCHA per search and blocks automated traffic, so it cannot be collected by script.',
     // Expected columns (any order): docket, county, case_type, filed, plaintiff, defendant, plaintiff_attorney, plaintiff_firm, defense_attorney, defense_firm, firm_phone, firm_email, firm_address
-    fetch: async () => { const f = 'data/input/nj-ecourts.csv'; if (!(await exists(f))) { console.log(`nj-state: no ${f}, skipped`); return []; } return csvFile(f); },
+    manual: true,
+    fetch: async () => {
+      const f = 'data/input/nj-ecourts.csv'; const st = runOf('nj-state');
+      if (!(await exists(f))) { st.notes.push('No export loaded yet.'); console.log(`nj-state: no ${f}, skipped`); return []; }
+      st.fileDate = (await stat(f)).mtime.toISOString(); return csvFile(f);
+    },
     map: (r) => {
       const school = isSchool(r.defendant) ? r.defendant : r.plaintiff;
       if (!isSchool(school)) return null;
@@ -245,13 +294,35 @@ const CHECKED = [
 ];
 
 // ============================================================ collect, score, write
-const leads = []; const counts = {}; const seenCase = new Set();
+const readJSON = (p, d) => readFile(p, 'utf8').then(JSON.parse, () => d);
+await mkdir('.cache/last-good', { recursive: true });
+const H = await readJSON('.cache/health.json', { sources: {}, runs: [] });
+const iso = (t) => (t ? new Date(t).toISOString() : null);
+const leads = []; const counts = {}; const seenCase = new Set(); const report = [];
 for (const s of SOURCES) {
-  let rows = [];
-  try { rows = await s.fetch(W); } catch (e) { console.log(`${s.key}: failed, ${e.message}`); }
+  const prev = (H.sources[s.key] ||= { failStreak: 0 });
+  const st = runOf(s.key);
+  let rows = null;
+  if (prev.retryAt && prev.retryAt > NOW()) {
+    // Still inside a rate limit from an earlier scan: do not spend calls against it.
+    st.error = trouble('paused', `Rate limit from an earlier scan clears at ${iso(prev.retryAt)}`, { retryAt: prev.retryAt });
+  } else {
+    try { rows = await s.fetch(W); } catch (e) { st.error = e.kind ? e : trouble('down', e.message); }
+  }
+  // Map this scan's rows. If there are none because of trouble, use the last good pull.
+  let fresh = rows ? rows.map(s.map).filter((l) => l && l.date && l.title) : null;
+  // A search API that answers with nothing at all is treated as trouble, not as "no new
+  // cases", so an outage never replaces a good pull with an empty one.
+  if (fresh && !fresh.length && s.key === 'courtlistener') { st.error = trouble('down', 'CourtListener answered with no cases at all'); fresh = null; }
+  let use = fresh, dataFrom = iso(NOW()), fallback = false;
+  if (fresh) {
+    if (!s.manual) await writeFile(`.cache/last-good/${s.key}.json`, JSON.stringify({ at: dataFrom, leads: fresh }));
+  } else if (!s.manual) {
+    const lg = await readJSON(`.cache/last-good/${s.key}.json`, null);
+    use = lg ? lg.leads : []; dataFrom = lg ? lg.at : null; fallback = true;
+  }
   let kept = 0;
-  for (const r of rows) {
-    const l = s.map(r); if (!l || !l.date || !l.title) continue;
+  for (const l of use || []) {
     if (l.f.caseKey && seenCase.has(l.f.caseKey)) continue; // the same case from an earlier source
     if (l.date < FROM || l.date > AS_OF) continue;
     seenCase.add(l.f.caseKey);
@@ -259,9 +330,46 @@ for (const s of SOURCES) {
     leads.push(l); kept++;
   }
   counts[s.key] = kept;
-  console.log(`${s.key}: ${rows.length} rows, ${kept} leads`);
+
+  // Status for the dashboard. Labels are plain words, not codes.
+  const e = st.error; const stale = fallback ? (dataFrom ? ` Showing cases from the pull of ${dataFrom.slice(0, 16).replace('T', ' ')} UTC.` : ' No earlier pull to fall back on.') : '';
+  let status, label, detail;
+  if (s.manual) { status = 'manual'; label = 'Manual export'; detail = st.fileDate ? `Export file dated ${st.fileDate.slice(0, 10)}.` : 'No export loaded yet. New Jersey state cases need a hand export from eCourts.'; }
+  else if (e && e.kind === 'paused') { status = 'paused'; label = 'Waiting for rate limit'; detail = `Skipped this scan so the limit can reset; the next scan after ${iso(e.retryAt).slice(0, 16).replace('T', ' ')} UTC tries again.${stale}`; }
+  else if (e && e.kind === 'cap') { status = 'capped'; label = 'Rate limit reached'; detail = `${e.message}. Calls pause until ${iso(e.retryAt).slice(0, 16).replace('T', ' ')} UTC.${stale}`; }
+  else if (e && e.kind === 'auth') { status = 'auth'; label = 'Key refused'; detail = `${e.message}. Replace COURTLISTENER_TOKEN in the repository secrets.${stale}`; }
+  else if (e && s.key === 'njd-rss') { status = 'down'; label = 'Not responding'; detail = `${e.message}; the ${st.archived || 0} entries saved by earlier scans still count. Tries again next scan.`; }
+  else if (e) { status = 'down'; label = 'Not responding'; detail = `${e.message}. Tries again next scan.${stale}`; }
+  else if (st.partial) { status = 'partial'; label = 'Connected, some lookups deferred'; detail = st.notes.join(' '); }
+  else if (st.delayed) { status = 'delayed'; label = 'Connected, feed may be delayed'; detail = st.delayed; }
+  else { status = 'ok'; label = 'Connected'; detail = [st.waited ? `Waited ${dur(st.waited)} for the per-minute limit.` : '', ...st.notes].filter(Boolean).join(' '); }
+
+  // Remember across scans.
+  prev.lastAttempt = iso(NOW());
+  if (['ok', 'partial', 'delayed'].includes(status)) { prev.lastOk = iso(NOW()); prev.failStreak = 0; }
+  else if (status !== 'paused' && status !== 'manual') prev.failStreak = (prev.failStreak || 0) + 1;
+  prev.retryAt = e && e.retryAt ? e.retryAt : st.retryAt || null;
+  const attention = status === 'auth' || prev.failStreak >= 4 || (!s.manual && dataFrom && (NOW() - Date.parse(dataFrom)) / 864e5 > 3) || (!s.manual && fallback && !(use || []).length);
+  report.push({ key: s.key, name: s.name, status, label, detail, calls: st.calls, waited: Math.round(st.waited / 1000), lastOk: prev.lastOk || null, lastAttempt: prev.lastAttempt, retryAt: iso(prev.retryAt), dataFrom: s.manual ? st.fileDate || null : dataFrom, failStreak: prev.failStreak || 0, attention: !!attention, leads: kept });
+  console.log(`${s.key}: ${status}${detail ? ' (' + detail + ')' : ''}, ${kept} raw leads`);
 }
 const out = finalize(leads, { AS_OF, FROM, DAYS, sources: SOURCES, checked: CHECKED, counts });
-await mkdir(new URL('../data/', import.meta.url), { recursive: true });
-await writeFile(new URL('../data/leads.json', import.meta.url), JSON.stringify(out));
+for (const r of report) r.leads = counts[r.key] || 0; // after the relevance filter and dedupe
+H.runs = [{ at: iso(NOW()), s: Object.fromEntries(report.map((r) => [r.key, r.status])), leads: out.leads.length }, ...(H.runs || [])].slice(0, 14);
+out.meta.health = { at: iso(NOW()), schedule: 'Scans run twice a day, at about 6 am and 6 pm Eastern.', sources: report, runs: H.runs };
+await writeFile('.cache/health.json', JSON.stringify(H));
+await mkdir('data', { recursive: true });
+await writeFile('data/leads.json', JSON.stringify(out));
 console.log(summary(out), counts);
+
+// Status table for the GitHub Actions run page. Counts and statuses only: the repo is public.
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const rowsMd = report.map((r) => `| ${r.name} | ${r.label} | ${r.leads} | ${r.calls} | ${(r.detail || '').replace(/\|/g, '/')} |`).join('\n');
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, `### Source status\n\n| Source | Status | Cases | API calls | Detail |\n|---|---|---|---|---|\n${rowsMd}\n\n${out.leads.length} cases in the page.\n`);
+}
+const core = report.find((r) => r.key === 'courtlistener');
+if (!core.leads) { console.log('::error::No federal cases this scan and no earlier pull to fall back on: nothing to publish.'); process.exitCode = 2; }
+else if (report.some((r) => r.attention)) {
+  for (const r of report.filter((x) => x.attention)) console.log(`::error::${r.name}: ${r.label}. ${r.detail}`);
+  process.exitCode = 4;
+} else for (const r of report.filter((x) => !['ok', 'manual'].includes(x.status))) console.log(`::warning::${r.name}: ${r.label}. ${r.detail}`);

@@ -4,10 +4,14 @@
   "private": true,
   "type": "module",
   "description": "School Litigation Desk for School Liability Expert Group: new lawsuits against schools, districts and youth organizations, with counsel of record, scored and matched to the firm's areas of expertise.",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "collect": "node scripts/collect.mjs",
     "preview": "node scripts/build.mjs --preview",
-    "build": "node scripts/build.mjs"
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "state": "node scripts/state.mjs"
   }
 }

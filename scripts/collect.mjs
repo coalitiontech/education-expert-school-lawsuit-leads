@@ -110,11 +110,26 @@ const SOURCES = [
       const parties = new Set((r.party || []).map((p) => p.toUpperCase().replace(/[^A-Z]/g, '')));
       const isParty = (n) => parties.has(String(n || '').toUpperCase().replace(/[^A-Z]/g, ''));
       const proSe = (r.attorney || []).some(isParty) || (r.firm || []).some(isParty);
+      // Which side of the caption a party is on. Parents and students often appear as 'J.P., on behalf of a
+      // student in the X School District', so a school name inside such a party does not make it the school.
+      const norm = (x) => String(x || '').toUpperCase().replace(/[^A-Z]/g, '');
+      const schoolSide = isSchool(defendant) ? 'D' : 'P';
+      const family = /BEHALF|MINOR|PARENT|GUARDIAN|NEXT FRIEND|INDIVIDUALLY|STUDENT|\bDOE\b|^[A-Z]\.\s?[A-Z]?\.?(\s|,|$)/i;
+      const sideOf = (p) => {
+        if (!p) return '';
+        if (family.test(p)) return schoolSide === 'D' ? 'P' : 'D';
+        if (isSchool(p)) return schoolSide;
+        const n = norm(p);
+        if (n.length > 4 && (norm(defendant).includes(n) || n.includes(norm(defendant)))) return 'D';
+        if (n.length > 4 && (norm(plaintiff).includes(n) || n.includes(norm(plaintiff)))) return 'P';
+        return '';
+      };
       let contacts;
       if (r._att) {
         contacts = r._att.filter((a) => !isParty(a.name)).map((a) => {
           const reps = (a.parties_represented || []).map((x) => partyById.get(String(x.party).match(/(\d+)\/?$/)?.[1]) || '');
-          const role = reps.some((p) => isSchool(p)) ? 'Defense counsel' : reps.some((p) => p && plaintiff.toUpperCase().includes(p.split(/\s+/).pop().toUpperCase())) ? 'Plaintiff counsel' : 'Counsel of record';
+          const sides = new Set(reps.map(sideOf).filter(Boolean));
+          const role = sides.size !== 1 ? 'Counsel of record' : sides.has('D') ? 'Defense counsel' : 'Plaintiff counsel';
           const p = parseAttorney(a);
           return { role, org: p.org, name: p.name, address: p.address, phone: p.phone, email: p.email };
         });

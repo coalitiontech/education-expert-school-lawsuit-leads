@@ -219,6 +219,7 @@
     const skipped = (data.checked || []).map((s) => `<tr><td><b>${esc(s.name)}</b><span class="l2"><a href="${esc(s.url)}" target="_blank" rel="noopener">${host(s.url).slice(0, 48)}</a></span></td><td class="wrap">${esc(s.why)}</td></tr>`).join('');
     $('view-sources').innerHTML = `<h2>Sources</h2>
       <p class="lede">${M.sample ? 'Lead counts below are from the sample data. ' : ''}Cases filed between ${date(M.from)} and ${date(M.asOf)}. The snapshot does not refresh on its own.</p>
+      ${M.dropped && (M.dropped.notAgainstSchool || M.dropped.duplicates) ? `<p>Left out of the count: ${n0(M.dropped.notAgainstSchool)} search results where no school is being sued (mostly districts suing social media and pharmacy benefit companies, and hospitals that share a university name), and ${n0(M.dropped.duplicates)} duplicate filings of the same case.</p>` : ''}
       <h3>Sources used</h3>
       <div class="scroll"><table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col">Publisher</th><th scope="col">What it provides</th><th scope="col">Contact fields</th><th scope="col">Freshness</th><th scope="col" class="num">Cases</th></tr></thead><tbody>${used}</tbody></table></div>
       <h3>Checked, paid or planned</h3>

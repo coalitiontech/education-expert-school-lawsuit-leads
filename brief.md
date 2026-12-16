@@ -84,7 +84,7 @@ Run these from the project folder (`education-expert-school-lawsuit-leads`). The
 | Preview with real data | `node scripts/build.mjs --preview` | |
 | Publish build | `$env:SITE_PASSWORD='...'; node scripts/build.mjs` | Encrypted `docs/index.html`; refuses to run without a password |
 
-Scoring rules live in `scripts/model.mjs`, shared by the sample and real data. First pass with sample data gives about 18% A, 41% B, 30% C, 11% D; re-check once the real data is in.
+Scoring rules live in `scripts/model.mjs`, shared by the sample and real data. Real data on Dec 16, 2026: 162 cases, 12% A, 47% B, 27% C, 14% D. CourtListener caps API calls per minute, per hour and per day, so a full run with attorney lookups can hit the daily cap; rerun the next day and cached lookups are reused.
 
 ## Open items for the team
 

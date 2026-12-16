@@ -6,7 +6,9 @@ Every new school case needs an education expert sooner or later. Plaintiff couns
 
 **Live site:** https://hamzaaslamcoalition.github.io/education-expert-school-lawsuit-leads/ (password required)
 
-**Current build: sample data.** The published page shows invented cases, firms and attorneys, labeled "Sample data" on every screen, while the first real pull completes. It will be republished with real cases.
+**Current build: real data, snapshot Dec 16, 2026.** 162 lawsuits against schools filed in federal court from Nov 16 to Dec 16, 2026 (156 from CourtListener, 6 from the New Jersey federal court feed), with 95 law firms. Grades: 20 A (12%), 76 B (47%), 44 C (27%), 22 D (14%). Left out of the count: 136 search results where no school is being sued and 7 duplicate filings. New Jersey state court cases are not in this build; they need the manual eCourts export described below.
+
+Counsel side (plaintiff or defense) is shown only where it was confirmed from the attorney list on the docket. The rest say "Counsel of record". CourtListener allows a limited number of attorney lookups a day, so each daily run adds more.
 
 ## Tabs
 
@@ -48,6 +50,7 @@ Requires Node 18+, no packages. Put the CourtListener token in `.env` as `COURTL
 ```bash
 node scripts/collect.mjs --as-of 2026-12-16          # sources + scoring -> data/leads.json (5 API calls a minute; cached)
 node scripts/rescore.mjs                             # re-grade after changing points, no API calls
+node scripts/rescore.mjs --from <raw.json>           # re-grade a saved raw pull
 node scripts/build.mjs --preview                     # plaintext preview -> data/preview.html
 SITE_PASSWORD='...' node scripts/build.mjs           # encrypted page -> docs/index.html
 ```

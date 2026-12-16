@@ -225,7 +225,7 @@
     const wk = Object.entries(weeks).sort().map(([k, v]) => [`Week of ${short(k)}`, v]);
     const nj = ls.filter((l) => l.region === 'NJ');
     $('view-trends').innerHTML = `<h2>Trends</h2>
-      <p class="lede">${n0(ls.length)} cases filed between ${date(M.from)} and ${date(M.asOf)}. ${n0(M.days)} days shows where filings are landing now.</p>
+      <p class="lede">${n0(ls.length)} cases filed between ${date(M.from)} and ${date(M.asOf)}. A ${n0(M.days)}-day window shows where filings are landing now.</p>
       <div class="cols">
         <div><h3>Claims by area of expertise</h3><p class="note-line">A case can carry more than one area.</p>${bars(areas, { share: n })}</div>
         <div><h3>Where cases are filed</h3><p class="note-line">Top states. New Jersey, the home state, is marked.</p>${bars(states, { share: n })}</div>

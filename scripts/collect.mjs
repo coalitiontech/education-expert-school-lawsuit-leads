@@ -193,7 +193,7 @@ const SOURCES = [
     name: 'District of New Jersey docket feed', publisher: 'U.S. District Court for the District of New Jersey (CM/ECF)',
     area: 'Federal court, New Jersey', url: 'https://ecf.njd.uscourts.gov/cgi-bin/rss_outside.pl',
     provides: 'Every docket entry of the last day: case number, caption, entry type (complaint, notice of removal, answer and so on), time',
-    contact: 'None in the feed. Attorneys of record are on the PACER docket ($0.10 a page, $3 cap per document).',
+    contact: 'None in the feed. Attorneys of record are on the PACER docket (paid, per page).',
     lag: 'Live, but holds only about 24 hours. Each run adds the feed to a local archive, so history builds from the first run.',
     fetch: async (w) => {
       const ARCH = new URL('../.cache/njd-rss-archive.json', import.meta.url);

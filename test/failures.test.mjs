@@ -356,9 +356,12 @@ test('page code has no fixed years, counts or claims', () => {
     assert.ok(!/\b(mostly|thirty|planned|will come)\b/i.test(code), `${f} has a fixed claim`);
     assert.ok(!/\$\s?\d/.test(code), `${f} has a fixed price`);
   }
-  const collectCode = readFileSync(join(ROOT, 'scripts/collect.mjs'), 'utf8');
-  const checked = collectCode.slice(collectCode.indexOf('const CHECKED = ['), collectCode.indexOf('];', collectCode.indexOf('const CHECKED = [')));
-  assert.ok(!/\$\s?\d/.test(checked), 'checked sources quote a price');
+  // Source descriptions and labels in the collector and model reach the page too.
+  for (const f of ['scripts/collect.mjs', 'scripts/model.mjs']) {
+    const code = readFileSync(join(ROOT, f), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    assert.ok(!/\$\s?\d/.test(code), `${f} quotes a price`);
+    assert.ok(!/\b(mostly|planned|will come)\b/i.test(code), `${f} has a claim that will go stale`);
+  }
 });
 
 test('drop reasons are counted from the data, not written by hand', async () => {

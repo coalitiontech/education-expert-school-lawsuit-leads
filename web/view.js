@@ -125,7 +125,7 @@
       <div class="rec-main">
         <h3>Why now</h3><p class="why">${esc(cfg.whyNow(l))}</p>
         <h3>Counsel on the docket</h3>
-        ${cs.length ? `<div class="counsel-grid">${cs.map(counselBlock).join('')}</div>` : `<p class="muted">${l.f.proSe ? 'The plaintiff is representing themselves. Watch the docket for counsel.' : 'No attorney on file yet. The PACER docket shows counsel once they appear ($0.10 a page).'}</p>`}
+        ${cs.length ? `<div class="counsel-grid">${cs.map(counselBlock).join('')}</div>` : `<p class="muted">${l.f.proSe ? 'The plaintiff is representing themselves. Watch the docket for counsel.' : 'No attorney on file yet. The PACER docket (paid, per page) shows counsel once they appear.'}</p>`}
         <h3>Draft letter</h3>
         ${recips.length > 1 ? `<div class="seg" role="group" aria-label="Letter recipient">${recips.map((r, i) => `<button type="button" data-w="${r.key}" aria-pressed="${i === 0}">${esc(r.label)}</button>`).join('')}</div>` : `<p class="muted small">${esc(recips[0].label)}</p>`}
         <textarea class="letter" aria-label="Draft letter" spellcheck="true"></textarea>
@@ -202,6 +202,16 @@
     const max = Math.max(1, ...rows.map((r) => r[1]));
     return `<table class="bars"><tbody>${rows.map(([label, n, hi]) => `<tr${hi ? ' class="hi"' : ''}><th scope="row">${esc(label)}</th><td class="bar"><span style="width:${(100 * n) / max}%"></span></td><td class="num">${n0(n)}${opts.share ? ` <span class="muted">${Math.round((100 * n) / opts.share)}%</span>` : ''}</td></tr>`).join('')}</tbody></table>`;
   }
+  // The New Jersey summary names only the parts that have cases, so a source that is not
+  // loaded (the hand-exported state court file) does not show up as a zero.
+  function njLine(nj, total, n) {
+    const parts = [
+      [nj.filter((l) => l.source === 'nj-state').length, 'in Superior Court'],
+      [nj.filter((l) => l.f.event === 'removal').length, 'removed from state court to federal court'],
+      [nj.filter((l) => l.source !== 'nj-state' && l.f.event !== 'removal').length, 'filed in federal court'],
+    ].filter(([k]) => k).map(([k, t]) => `${n0(k)} ${t}`);
+    return `${n0(nj.length)} of ${n0(total)} cases (${Math.round((100 * nj.length) / n)}%) are in New Jersey${parts.length ? ': ' + fmt.list(parts) : ''}.`;
+  }
   function renderTrends() {
     const ls = data.leads; const n = ls.length || 1;
     const tally = (fn) => { const c = {}; ls.forEach((l) => [].concat(fn(l)).forEach((k) => { if (k) c[k] = (c[k] || 0) + 1; })); return Object.entries(c).sort((a, b) => b[1] - a[1]); };
@@ -215,7 +225,7 @@
     const wk = Object.entries(weeks).sort().map(([k, v]) => [`Week of ${short(k)}`, v]);
     const nj = ls.filter((l) => l.region === 'NJ');
     $('view-trends').innerHTML = `<h2>Trends</h2>
-      <p class="lede">${n0(ls.length)} cases filed between ${date(M.from)} and ${date(M.asOf)}. Thirty days shows where filings are landing now; the multi-year view will come from the Federal Judicial Center database.</p>
+      <p class="lede">${n0(ls.length)} cases filed between ${date(M.from)} and ${date(M.asOf)}. ${n0(M.days)} days shows where filings are landing now.</p>
       <div class="cols">
         <div><h3>Claims by area of expertise</h3><p class="note-line">A case can carry more than one area.</p>${bars(areas, { share: n })}</div>
         <div><h3>Where cases are filed</h3><p class="note-line">Top states. New Jersey, the home state, is marked.</p>${bars(states, { share: n })}</div>
@@ -227,7 +237,7 @@
       <div class="scroll"><table class="ledger narrow"><thead><tr><th scope="col">Area</th><th scope="col" class="num">${short(M.from)} to ${short(mid)}</th><th scope="col" class="num">${short(mid)} to ${short(M.asOf)}</th><th scope="col" class="num">Change</th></tr></thead>
       <tbody>${moves.map(([a, x, y]) => `<tr><td>${esc(L.areaLabel(a))}</td><td class="num">${x}</td><td class="num">${y}</td><td class="num ${y - x > 0 ? 'up' : y - x < 0 ? 'down' : ''}">${y - x > 0 ? '+' : ''}${y - x}</td></tr>`).join('')}</tbody></table></div>
       <h3>New Jersey</h3>
-      <p>${n0(nj.length)} of ${n0(ls.length)} cases (${Math.round((100 * nj.length) / n)}%) are in New Jersey: ${n0(nj.filter((l) => l.source === 'nj-state').length)} in Superior Court, ${n0(nj.filter((l) => l.f.event === 'removal').length)} removed from state court to federal court, and ${n0(nj.filter((l) => l.source !== 'nj-state' && l.f.event !== 'removal').length)} filed in federal court.</p>`;
+      <p>${njLine(nj, ls.length, n)}</p>`;
   }
 
   // ------------------------------------------------------------ Sources and Scoring
@@ -247,6 +257,16 @@
       <div class="scroll"><table class="ledger health"><thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Last good pull</th><th scope="col" class="num">Cases</th><th scope="col">Detail</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${runs ? `<h3>Recent scans</h3><div class="scroll"><table class="ledger health"><thead><tr><th scope="col">Scan</th>${keys.map((k) => `<th scope="col">${esc(names[k] || k)}</th>`).join('')}<th scope="col" class="num">Cases</th></tr></thead><tbody>${runs}</tbody></table></div>` : ''}`;
   }
+  // What was left out and why, from the counts the collector made this scan.
+  function leftOut() {
+    const d = M.dropped || {};
+    const parts = [];
+    if (d.schoolSuing) parts.push(`${n0(d.schoolSuing)} search result${d.schoolSuing === 1 ? '' : 's'} where a school is suing a company or agency`);
+    if (d.noSchool) parts.push(`${n0(d.noSchool)} where no school is being sued`);
+    if (!('schoolSuing' in d) && d.notAgainstSchool) parts.push(`${n0(d.notAgainstSchool)} search results where no school is being sued`);
+    if (d.duplicates) parts.push(`${n0(d.duplicates)} duplicate filing${d.duplicates === 1 ? '' : 's'} of the same case`);
+    return parts.length ? `<p>Left out of the count: ${fmt.list(parts)}.</p>` : '';
+  }
   function renderSources() {
     const used = (data.sources || []).map((s) => `<tr><td><b>${esc(s.name)}</b><span class="l2">${esc(s.area || '')}</span></td>
       <td>${esc(s.publisher)}<span class="l2"><a href="${esc(s.url)}" target="_blank" rel="noopener">${host(s.url)}</a></span></td>
@@ -254,11 +274,11 @@
     const skipped = (data.checked || []).map((s) => `<tr><td><b>${esc(s.name)}</b><span class="l2"><a href="${esc(s.url)}" target="_blank" rel="noopener">${host(s.url).slice(0, 48)}</a></span></td><td class="wrap">${esc(s.why)}</td></tr>`).join('');
     $('view-sources').innerHTML = `<h2>Sources</h2>
       <p class="lede">${M.sample ? 'Lead counts below are from the sample data. ' : ''}Cases filed between ${date(M.from)} and ${date(M.asOf)}. ${HL ? 'The page refreshes on its own twice a day.' : 'The snapshot does not refresh on its own.'}</p>
-      ${M.dropped && (M.dropped.notAgainstSchool || M.dropped.duplicates) ? `<p>Left out of the count: ${n0(M.dropped.notAgainstSchool)} search results where no school is being sued (mostly districts suing social media and pharmacy benefit companies, and hospitals that share a university name), and ${n0(M.dropped.duplicates)} duplicate filings of the same case.</p>` : ''}
+      ${leftOut()}
       ${renderHealth()}
       <h3>Sources used</h3>
       <div class="scroll"><table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col">Publisher</th><th scope="col">What it provides</th><th scope="col">Contact fields</th><th scope="col">Freshness</th><th scope="col" class="num">Cases</th></tr></thead><tbody>${used}</tbody></table></div>
-      <h3>Checked, paid or planned</h3>
+      <h3>Checked and not used</h3>
       <div class="scroll"><table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col">Status and cost</th></tr></thead><tbody>${skipped}</tbody></table></div>
       <h3>How a case is built</h3><ul>${(cfg.howBuilt || []).map((x) => `<li>${x}</li>`).join('')}</ul>`;
   }

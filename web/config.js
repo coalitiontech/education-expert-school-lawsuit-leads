@@ -124,8 +124,8 @@ window.LEAD_CONFIG = function (data, fmt) {
     footer: () => `<b>Sources.</b> ${(data.sources || []).map((s) => `${esc(s.name)} (${esc(s.publisher)})`).join('; ')}.<br><b>Use.</b> Court filings are public records. Private plaintiffs are shown by initials only; most are students. Contact attorneys at the address, phone or email they filed with the court, and honor every request to stop.`,
     howBuilt: [
       '<b>Federal cases.</b> Searched by nature of suit 448 (Civil Rights: Education) and by school, district, college, academy, daycare and youth group names, across all federal district courts. Contract, property, prisoner, labor, IP, tax and benefits cases are dropped.',
-      '<b>New Jersey federal court.</b> The court\'s live docket feed is read on every run and archived, so cases where a school is a party are caught the day they are filed or removed from state court.',
-      '<b>New Jersey state court.</b> Loaded from a hand export of NJ eCourts, since the portal cannot be read by script. Paid providers are listed below with prices.',
+      '<b>New Jersey federal court.</b> The court\'s live docket feed is read on every scan and archived, so cases where a school is a party are caught the day they are filed or removed from state court.',
+      ...((data.sources || []).some((s) => s.key === 'nj-state') ? ['<b>New Jersey state court.</b> Loaded from a hand export of NJ eCourts, since the portal cannot be read by script.'] : []),
       '<b>Counsel.</b> Attorneys and firms as they appear on the docket. Phone, email and side (plaintiff or defense) come from the attorney record where the archive has it. A party listed as its own attorney is treated as self-represented.',
       '<b>Privacy.</b> Private plaintiffs are shown by initials only. Schools, districts, companies and attorneys of record are shown as the court publishes them.',
     ],

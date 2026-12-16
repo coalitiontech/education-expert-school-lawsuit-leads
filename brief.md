@@ -83,7 +83,7 @@ Run these from the project folder (`education-expert-school-lawsuit-leads`). The
 | Re-grade after changing points | `node scripts/rescore.mjs` | Re-scores `data/leads.json` with no API calls |
 | Preview with real data | `node scripts/build.mjs --preview` | |
 | Publish build | `$env:SITE_PASSWORD='...'; node scripts/build.mjs` | Encrypted `docs/index.html`; refuses to run without a password |
-| Failure tests | `npm test` | 22 tests against a mock API |
+| Failure tests | `npm test` | Failure handling and content checks against a mock API |
 | Scheduled refresh | `.github/workflows/refresh.yml` | Twice a day; needs the SITE_PASSWORD and COURTLISTENER_TOKEN repository secrets |
 
 Scoring rules live in `scripts/model.mjs`, shared by the sample and real data. Real data on Dec 16, 2026: 162 cases, 12% A, 47% B, 27% C, 14% D. CourtListener caps API calls per minute, per hour and per day, so a full run with attorney lookups can hit the daily cap; rerun the next day and cached lookups are reused.

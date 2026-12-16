@@ -27,14 +27,14 @@ The Sources tab has a Source status table (status, last good pull, cases, API ca
 
 Between scans the collector keeps its history (the New Jersey feed archive, cached attorney lookups, each source's last good pull and the status record) in `state/cache.enc`, encrypted with the site password.
 
-`npm test` runs 22 failure tests against a mock API: short waits, hourly and daily caps, scans during and after a cap, outages, empty answers, a refused key, repeated failures, stale data, the encrypted history and the publish check. The scheduled job runs them before every scan.
+`npm test` runs the failure tests against a mock API: short waits, hourly and daily caps, scans during and after a cap, outages, empty answers, a refused key, repeated failures, stale data, the encrypted history and the publish check. They also check that nothing on the page needs hand updates: no fixed years, prices or one-day summaries in the page code, drop reasons counted from the data, the year rollover in January, and the hand-exported source staying hidden until its file exists. The scheduled job runs them before every scan.
 
 ## Tabs
 
 - **Cases**: the working list, set as a report with one chapter per grade. Filter by grade, state, defendant type, area of expertise, event, counsel on file, source and outreach status; search any school, firm, attorney, docket or claim. Click a case for why now, the attorneys with phone and email, the matched services, draft letters to plaintiff and defense counsel, outreach status and notes, the full record and the score breakdown. Export the filtered cases or a counsel contact list to CSV. Status, notes and sender details are saved in your own browser.
 - **Law firms**: every firm on a case, ranked by how many of these cases it handles, split by plaintiff and defense side, with its cases one click away.
 - **Trends**: claims by area of expertise, cases by state with New Jersey marked, defendant types, filings by week, which areas rose within the window, and a New Jersey summary.
-- **Sources**: every source, its publisher, what it provides, contact fields and freshness, plus the paid and planned sources with their costs.
+- **Sources**: every source, its publisher, what it provides, contact fields and freshness, plus the sources checked and not used, and why.
 - **Scoring**: grade bands, every rule with its points and how many cases match, and a worked example. Generated from `scripts/model.mjs`, so it always matches the code.
 
 ## Where the data comes from
@@ -45,7 +45,7 @@ Between scans the collector keeps its history (the New Jersey feed archive, cach
 | District of New Jersey docket feed | U.S. District Court for the District of New Jersey (CM/ECF RSS) | Free | None in the feed; attorneys are on the PACER docket |
 | New Jersey Superior Court, Law Division | New Jersey Judiciary eCourts, exported by hand | Free with a registered account | Attorneys of record from the case jacket |
 
-**Checked, paid or planned:** PACER direct ($0.10 a page, $3 cap per document, waived under $30 a quarter); the NJ eCourts portal for automated collection (registration, reCAPTCHA and bot blocking, so manual export only); Trellis, UniCourt and Docket Alarm for state trial court data (paid, NJ coverage to confirm); the NJ Judiciary Electronic Access Program (paid); and the Federal Judicial Center Integrated Database (free, quarterly, planned for multi-year trends).
+**Checked and not used:** PACER direct (billed per page); the NJ eCourts portal for automated collection (registration, reCAPTCHA and bot blocking); Trellis, UniCourt and Docket Alarm for state trial court data (paid subscriptions); the NJ Judiciary Electronic Access Program (paid); and the Federal Judicial Center Integrated Database (free, but quarterly). New Jersey Superior Court cases appear only when a hand export is loaded, since that portal cannot run on a schedule.
 
 ## Privacy
 

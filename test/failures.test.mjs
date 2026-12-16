@@ -88,7 +88,7 @@ test('healthy scan: every source connected, exit 0, fallback saved', async () =>
   assert.equal(r.code, 0, r.out);
   assert.equal(r.cl.status, 'ok');
   assert.equal(r.rss.status, 'ok');
-  assert.equal(r.state.status, 'manual');
+  assert.equal(r.state, undefined, 'hand-supplied source with no file is left out');
   assert.equal(r.cl.leads, N);
   assert.equal(r.rss.leads, 3);
   assert.equal(lastGood(ws).leads.length, N);
@@ -343,4 +343,61 @@ test('build refuses to run without a password', async () => {
   const ws = workspace(); const m = await mock();
   await collect(ws, m); await m.close();
   assert.notEqual((await run(ws, 'build.mjs')).code, 0);
+});
+
+// ============================================================ content follows the data
+// Nothing on the page may need a person (or an AI) to keep it true. These tests fail when
+// a fixed year, count or claim creeps into the page code, or when text stops following
+// the data.
+test('page code has no fixed years, counts or claims', () => {
+  for (const f of ['web/view.js', 'web/config.js']) {
+    const code = readFileSync(join(ROOT, f), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    assert.ok(!/\b20\d\d\b/.test(code), `${f} has a fixed year`);
+    assert.ok(!/\b(mostly|thirty|planned|will come)\b/i.test(code), `${f} has a fixed claim`);
+    assert.ok(!/\$\s?\d/.test(code), `${f} has a fixed price`);
+  }
+  const collectCode = readFileSync(join(ROOT, 'scripts/collect.mjs'), 'utf8');
+  const checked = collectCode.slice(collectCode.indexOf('const CHECKED = ['), collectCode.indexOf('];', collectCode.indexOf('const CHECKED = [')));
+  assert.ok(!/\$\s?\d/.test(checked), 'checked sources quote a price');
+});
+
+test('drop reasons are counted from the data, not written by hand', async () => {
+  const extra = (base) => [
+    { ...searchRow(101, base), caseName: 'Maplewood Test School District v. Example Social Media Inc', party: ['Maplewood Test School District', 'Example Social Media Inc'] },
+    { ...searchRow(102, base), caseName: 'Smith v. Example Hospital Inc', party: ['Smith', 'Example Hospital Inc'] },
+    { ...searchRow(1, base), docket_id: 9999 }, // the same case under a second docket id
+  ].map(({ _base, ...r }) => r);
+  const ws = workspace();
+  const m = await mock({ search: () => { const b = searchBody(m.base); b.results.push(...extra(m.base)); return { status: 200, headers: { 'Content-Type': 'application/json' }, body: b }; } });
+  const r = await collect(ws, m);
+  await m.close();
+  assert.equal(r.data.meta.dropped.schoolSuing, 1);
+  assert.equal(r.data.meta.dropped.noSchool, 1);
+  assert.equal(r.data.meta.dropped.duplicates, 1);
+});
+
+test('year rollover: a late-December case stays in a January window with the right year', async () => {
+  const rss = `<?xml version="1.0"?><rss><channel><item><title>2:26-cv-30001 DOE v. RIVERBEND TEST BOARD OF EDUCATION</title><link>https://ecf.example.test/x?601</link><guid>y1</guid><description>[Answer to Complaint] filed</description><pubDate>Wed, 30 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`;
+  const ws = workspace(); const m = await mock({ rss: () => ({ status: 200, body: rss }) });
+  const r = await run(ws, 'collect.mjs', ['--as-of', '2027-01-05', '--enrich', '0'], { ...quick, COURTLISTENER_BASE: m.base, NJD_RSS_URL: m.rss, LEADGEN_NOW: '2027-01-05T12:00:00Z' });
+  await m.close();
+  const d = JSON.parse(readFileSync(join(ws, 'data/leads.json'), 'utf8'));
+  const nj = d.leads.filter((l) => l.source === 'njd-rss');
+  assert.equal(nj.length, 1, r.out);
+  assert.equal(nj[0].type, 'New 2026 case, first seen in feed');
+});
+
+test('hand-supplied source: hidden from the page until its file exists', async () => {
+  const ws = workspace(); let m = await mock();
+  let r = await collect(ws, m); await m.close();
+  assert.ok(!r.data.sources.some((s) => s.key === 'nj-state'), 'not listed as a source');
+  assert.ok(!r.health.sources.some((s) => s.key === 'nj-state'), 'not in the status table');
+  assert.ok(r.data.checked.some((c) => /Superior Court/.test(c.name)), 'listed under checked and not used');
+  mkdirSync(join(ws, 'data/input'), { recursive: true });
+  writeFileSync(join(ws, 'data/input/nj-ecourts.csv'), 'docket,county,case_type,filed,plaintiff,defendant,plaintiff_firm,plaintiff_attorney\nMID-L-001234-26,Middlesex,Personal Injury,2026-12-10,J. D.,Edison Test Board of Education,Example Law LLC,Pat Example\n');
+  m = await mock();
+  r = await collect(ws, m); await m.close();
+  assert.ok(r.data.sources.some((s) => s.key === 'nj-state'));
+  assert.equal(r.health.sources.find((s) => s.key === 'nj-state').status, 'manual');
+  assert.equal(r.data.leads.filter((l) => l.source === 'nj-state').length, 1);
 });

@@ -144,8 +144,10 @@ export function finalize(input, ctx) {
   const asOf = new Date(AS_OF + 'T00:00:00Z');
   const RULES = rulesFor(DAYS);
   const kept = input.filter(relevant);
+  // Why each dropped result was left out, counted from the data itself.
+  const schoolSuing = input.filter((l) => !relevant(l) && isSchool(String(l.f.caption || '').split(/\s+v\.\s+/)[0] || '')).length;
   const leads = dedupe(kept);
-  ctx.dropped = { notAgainstSchool: input.length - kept.length, duplicates: kept.length - leads.length };
+  ctx.dropped = { notAgainstSchool: input.length - kept.length, schoolSuing, noSchool: input.length - kept.length - schoolSuing, duplicates: kept.length - leads.length };
   if (ctx.counts) for (const k of Object.keys(ctx.counts)) ctx.counts[k] = leads.filter((l) => l.source === k).length;
   for (const l of leads) {
     // Removals are flagged in the federal cause field (e.g. '28:1332 Diversity-Petition for Removal').

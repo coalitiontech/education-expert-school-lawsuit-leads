@@ -226,10 +226,12 @@ const SOURCES = [
         const { plaintiff, defendant } = splitCaption(caption);
         if (!isSchool(defendant) && !isSchool(plaintiff)) continue;
         const yr = 2000 + +num.split(':')[1].split('-')[0];
-        if (yr < +w.AS_OF.slice(0, 4)) continue; // older cases: ongoing activity, not new suits
+        // A case number older than the window is ongoing activity on an old suit, not a new one.
+        // Compared with the window's first year, so late-December cases survive into January.
+        if (yr < +w.FROM.slice(0, 4)) continue;
         const prev = byCase.get(num);
         const isNew = /^(Complaint|Notice of Removal|Civil Cover Sheet)/i.test(e.entry);
-        if (!prev || (isNew && !prev.isNew) || (isNew === prev.isNew && e.date < prev.date)) byCase.set(num, { ...e, num, caption, isNew });
+        if (!prev || (isNew && !prev.isNew) || (isNew === prev.isNew && e.date < prev.date)) byCase.set(num, { ...e, num, caption, isNew, yr });
       }
       return [...byCase.values()];
     },
@@ -239,7 +241,7 @@ const SOURCES = [
       const kind = schoolKind(school);
       const removal = /Removal/i.test(e.entry);
       return {
-        id: 'NJ' + (e.link.match(/\?(\d+)/) || [])[1], type: removal ? 'Removed from NJ state court' : e.isNew ? 'New federal lawsuit' : 'New 2026 case, first seen in feed',
+        id: 'NJ' + (e.link.match(/\?(\d+)/) || [])[1], type: removal ? 'Removed from NJ state court' : e.isNew ? 'New federal lawsuit' : `New ${e.yr || 2000 + +e.num.split(':')[1].split('-')[0]} case, first seen in feed`,
         date: e.date, title: title(school), address: '', city: 'D.N.J.', region: 'NJ', zip: '',
         contacts: [],
         f: {
@@ -261,6 +263,7 @@ const SOURCES = [
     lag: 'As fresh as the last manual export. The portal needs a registered account and a reCAPTCHA per search and blocks automated traffic, so it cannot be collected by script.',
     // Expected columns (any order): docket, county, case_type, filed, plaintiff, defendant, plaintiff_attorney, plaintiff_firm, defense_attorney, defense_firm, firm_phone, firm_email, firm_address
     manual: true,
+    whenMissing: 'New Jersey state trial court cases. The eCourts portal needs registration and a reCAPTCHA per search and blocks automated traffic, so it cannot run on a schedule. A hand export saved as data/input/nj-ecourts.csv adds it back.',
     fetch: async () => {
       const f = 'data/input/nj-ecourts.csv'; const st = runOf('nj-state');
       if (!(await exists(f))) { st.notes.push('No export loaded yet.'); console.log(`nj-state: no ${f}, skipped`); return []; }
@@ -283,14 +286,15 @@ const SOURCES = [
   },
 ];
 
+// Rejected and paid sources. No prices here: they change, and nothing would update them.
 const CHECKED = [
-  { name: 'PACER direct (all federal courts)', url: 'https://pacer.uscourts.gov/pacer-pricing-how-fees-work', why: 'The source of record, but every search and docket page costs $0.10 (search results have no cap; documents cap at $3). Fees under $30 a quarter are waived. The archive above gives the same filings free; PACER is for pulling a specific docket\'s attorneys when the archive lacks them.' },
-  { name: 'NJ Courts eCourts public portal (automated)', url: 'https://portal.njcourts.gov/', why: 'Requires registration and a reCAPTCHA per search, and the site blocks automated traffic (Imperva). Used through manual export only.' },
-  { name: 'Trellis (state trial court data)', url: 'https://trellis.law/', why: 'Covers state trial courts with search and alerts; listed from about $99.95 a month on aggregator sites. New Jersey coverage and API pricing need confirming with sales.' },
-  { name: 'UniCourt Legal Data API', url: 'https://unicourt.com/pricing', why: 'Federal and many state courts in one API, custom priced (third-party listings start near $2,250 a month). Confirm New Jersey Superior Court coverage before buying.' },
-  { name: 'Docket Alarm (Fastcase / vLex)', url: 'https://www.docketalarm.com/', why: 'Federal and state dockets with alerts; per-search and subscription pricing on request. Confirm NJ coverage.' },
-  { name: 'NJ Judiciary Electronic Access Program', url: 'https://www.njcourts.gov/', why: 'Paid subscriber access to case management data, historically billed per minute of use. A possible bulk route for NJ state cases; terms and current rates need a call to the Judiciary.' },
-  { name: 'Federal Judicial Center Integrated Database', url: 'https://www.fjc.gov/research/idb', why: 'Free case-level data on every federal civil case with nature of suit codes, but released in quarterly batches, so too old for a 30-day window. Planned for the multi-year trend view.' },
+  { name: 'PACER direct (all federal courts)', url: 'https://pacer.uscourts.gov/pacer-pricing-how-fees-work', why: 'The source of record, but every search and docket page is billed per page. The archive above gives the same filings free.' },
+  { name: 'NJ Courts eCourts public portal (automated)', url: 'https://portal.njcourts.gov/', why: 'Requires registration and a reCAPTCHA per search, and blocks automated traffic, so it cannot be read on a schedule.' },
+  { name: 'Trellis (state trial court data)', url: 'https://trellis.law/', why: 'Paid service covering state trial courts. Would need a subscription and its API to run on a schedule.' },
+  { name: 'UniCourt Legal Data API', url: 'https://unicourt.com/pricing', why: 'Paid API covering federal and many state courts. Would need a subscription to run on a schedule.' },
+  { name: 'Docket Alarm (Fastcase / vLex)', url: 'https://www.docketalarm.com/', why: 'Paid federal and state docket search with alerts.' },
+  { name: 'NJ Judiciary Electronic Access Program', url: 'https://www.njcourts.gov/', why: 'Paid subscriber access to New Jersey case data, arranged with the Judiciary.' },
+  { name: 'Federal Judicial Center Integrated Database', url: 'https://www.fjc.gov/research/idb', why: 'Free data on every federal civil case, but released in quarterly batches, too late for a 30-day window.' },
 ];
 
 // ============================================================ collect, score, write
@@ -298,7 +302,7 @@ const readJSON = (p, d) => readFile(p, 'utf8').then(JSON.parse, () => d);
 await mkdir('.cache/last-good', { recursive: true });
 const H = await readJSON('.cache/health.json', { sources: {}, runs: [] });
 const iso = (t) => (t ? new Date(t).toISOString() : null);
-const leads = []; const counts = {}; const seenCase = new Set(); const report = [];
+const leads = []; const counts = {}; const seenCase = new Set(); const report = []; const idle = new Set(); let sameCase = 0;
 for (const s of SOURCES) {
   const prev = (H.sources[s.key] ||= { failStreak: 0 });
   const st = runOf(s.key);
@@ -323,13 +327,20 @@ for (const s of SOURCES) {
   }
   let kept = 0;
   for (const l of use || []) {
-    if (l.f.caseKey && seenCase.has(l.f.caseKey)) continue; // the same case from an earlier source
     if (l.date < FROM || l.date > AS_OF) continue;
+    if (l.f.caseKey && seenCase.has(l.f.caseKey)) { sameCase++; continue; } // the same case listed twice, or from an earlier source
     seenCase.add(l.f.caseKey);
     Object.assign(l, { kind: s.kind, source: s.key, region: l.region || CLIENT.region, contacts: l.contacts || [], f: l.f || {}, links: l.links || [] });
     leads.push(l); kept++;
   }
   counts[s.key] = kept;
+
+  // A hand-supplied source with no file is not part of the automated page: list it under
+  // "Checked and not used" with what it would take, and leave it out of the status table.
+  if (s.manual && !st.fileDate) {
+    CHECKED.unshift({ name: s.name, url: s.url, why: s.whenMissing || 'Needs a file supplied by hand; none is loaded.' });
+    idle.add(s.key); console.log(`${s.key}: no file, listed as not used`); continue;
+  }
 
   // Status for the dashboard. Labels are plain words, not codes.
   const e = st.error; const stale = fallback ? (dataFrom ? ` Showing cases from the pull of ${dataFrom.slice(0, 16).replace('T', ' ')} UTC.` : ' No earlier pull to fall back on.') : '';
@@ -353,7 +364,8 @@ for (const s of SOURCES) {
   report.push({ key: s.key, name: s.name, status, label, detail, calls: st.calls, waited: Math.round(st.waited / 1000), lastOk: prev.lastOk || null, lastAttempt: prev.lastAttempt, retryAt: iso(prev.retryAt), dataFrom: s.manual ? st.fileDate || null : dataFrom, failStreak: prev.failStreak || 0, attention: !!attention, leads: kept });
   console.log(`${s.key}: ${status}${detail ? ' (' + detail + ')' : ''}, ${kept} raw leads`);
 }
-const out = finalize(leads, { AS_OF, FROM, DAYS, sources: SOURCES, checked: CHECKED, counts });
+const out = finalize(leads, { AS_OF, FROM, DAYS, sources: SOURCES.filter((s) => !idle.has(s.key)), checked: CHECKED, counts });
+out.meta.dropped.duplicates += sameCase; // counted with the caption duplicates finalize found
 for (const r of report) r.leads = counts[r.key] || 0; // after the relevance filter and dedupe
 H.runs = [{ at: iso(NOW()), s: Object.fromEntries(report.map((r) => [r.key, r.status])), leads: out.leads.length }, ...(H.runs || [])].slice(0, 14);
 out.meta.health = { at: iso(NOW()), schedule: 'Scans run twice a day, at about 6 am and 6 pm Eastern.', sources: report, runs: H.runs };

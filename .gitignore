@@ -1,0 +1,7 @@
+# Plaintext lead data, client inputs and caches never leave this machine.
+data/
+.cache/
+.env
+.DS_Store
+.claude/
+node_modules/

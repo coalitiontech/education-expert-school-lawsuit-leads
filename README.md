@@ -4,7 +4,7 @@ A password-protected dashboard of new lawsuits against schools, districts, colle
 
 Every new school case needs an education expert sooner or later. Plaintiff counsel retains one early; defense counsel needs one to answer the standard-of-care question. Federal filings, New Jersey's federal docket feed and New Jersey state court records are public, so each new case becomes a lead with a filing date, a court, the claims, the attorneys of record, a grade, the client's matching services and a drafted letter to each side's counsel.
 
-**Live site:** https://coalitiontech.github.io/education-expert-school-lawsuit-leads/ (password required)
+**Live site:** https://hamzaaslamcoalition.github.io/education-expert-school-lawsuit-leads/ (password required)
 
 **Current build: sample data.** The published page shows invented cases, firms and attorneys, labeled "Sample data" on every screen, while the first real pull completes. It will be republished with real cases.
 

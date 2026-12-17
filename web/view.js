@@ -25,7 +25,7 @@
   // Collector details give times as 'YYYY-MM-DD HH:MM UTC'; show them in the reader's time.
   const localTimes = (t) => String(t || '').replace(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC/g, (m, d, h) => when(`${d}T${h}:00Z`));
   const differs = (a, b) => a && b && Math.abs(Date.parse(a) - Date.parse(b)) > 60e3;
-  const mark = (status) => `<i class="st st-${LEVEL[status] || 'manual'}" aria-hidden="true"></i>`;
+  const mark = (status) => `<i class="sm sm-${LEVEL[status] || 'manual'}" aria-hidden="true"></i>`;
   function healthLine() {
     if (!HL) return '';
     const auto = HL.sources.filter((x) => x.status !== 'manual');
@@ -181,7 +181,7 @@
     $('view-firms').innerHTML = `<h2>Law firms</h2>
       <p class="lede">Every firm on a case in this snapshot, ranked by how many of these cases it handles, with the date of its most recent filing. A firm that keeps filing or defending school cases is a standing relationship, not a single lead.</p>
       <div class="tools"><label><span class="sr">Search firms</span><input type="search" id="fq" placeholder="Search firm, attorney, state"></label><label><span class="sr">Sort firms</span><select id="fs"><option value="cases">Most cases first</option><option value="last">Most recent filing first</option></select></label><span class="muted" id="fn"></span><button class="btn ghost" type="button" id="fcsv">Export firms (CSV)</button></div>
-      <div class="scroll"><table class="ledger firms"><thead><tr><th scope="col">Firm</th><th scope="col" class="num">Plaintiff side</th><th scope="col" class="num">Defense side</th><th scope="col" class="num">Side unknown</th><th scope="col" class="num">Cases</th><th scope="col">Latest filing</th><th scope="col">States</th><th scope="col">Areas</th><th scope="col">Contact</th></tr></thead><tbody id="frows"></tbody></table></div>`;
+      <div class="scroll"><table class="ledger firms"><thead><tr><th scope="col">Firm</th><th scope="col">Latest filing</th><th scope="col">Side</th><th scope="col" class="num">Cases</th><th scope="col">States</th><th scope="col">Areas</th><th scope="col">Contact</th></tr></thead><tbody id="frows"></tbody></table></div>`;
     let fopen = null;
     const draw = () => {
       const q = $('fq').value.trim().toUpperCase();
@@ -189,10 +189,11 @@
       $('fn').textContent = `${n0(list.length)} firm${list.length === 1 ? '' : 's'}`;
       $('frows').innerHTML = list.map((f) => `<tr class="case${fopen === f.id ? ' is-open' : ''}" data-f="${esc(f.id)}" tabindex="0" aria-expanded="${fopen === f.id}">
         <td class="who"><b>${esc(f.name)}</b><span class="l2">${esc((f.attorneys || []).slice(0, 3).join(', '))}</span></td>
-        <td class="num">${sideN(f, 'Plaintiff counsel') || ''}</td><td class="num">${sideN(f, 'Defense counsel') || ''}</td><td class="num">${sideN(f, 'Counsel of record') || ''}</td>
-        <td class="num score">${f.cases.length}</td><td class="filed">${f.last ? `${short(f.last.date)}<span class="l2">${f.last.age === 0 ? 'today' : f.last.age + 'd ago'}</span>` : ''}</td><td>${esc(f.states.slice(0, 4).join(', '))}${f.states.length > 4 ? ` <span class="muted">+${f.states.length - 4}</span>` : ''}</td><td class="areas">${esc(f.areas[0] || '')}<span class="l2">${f.areas.length > 1 ? esc(f.areas[1]) + (f.areas.length > 2 ? ` +${f.areas.length - 2} more` : '') : '&nbsp;'}</span></td>
-        <td>${f.phone ? esc(f.phone) : ''}<span class="l2">${f.email ? esc(f.email) : f.phone ? '' : '<span class="muted">On the docket</span>'}</span></td></tr>` +
-        (fopen === f.id ? `<tr class="record-row"><td colspan="9"><div class="firm-cases"><h3>Cases in this snapshot</h3><ul>${f.list.map((l) => `<li><span class="grade g-${l.grade}">${l.grade}</span><a href="#cases/${encodeURIComponent(l.id)}">${esc(l.title)}</a><span class="muted">${short(l.date)}, ${esc(l.city)}, ${esc((l.f.areas || []).map(L.areaLabel)[0] || '')}</span></li>`).join('')}</ul>${f.address ? `<p class="muted">${esc(f.address)}</p>` : ''}</div></td></tr>` : '')).join('');
+        <td class="filed">${f.last ? `${short(f.last.date)}<span class="l2">${f.last.age === 0 ? 'today' : f.last.age + 'd ago'}</span>` : ''}</td>
+        <td class="side">${[['Plaintiff counsel', 'Plaintiff'], ['Defense counsel', 'Defense'], ['Counsel of record', 'Not yet known']].filter(([k]) => sideN(f, k)).map(([k, t]) => `<span class="${k === 'Counsel of record' ? 'muted' : ''}">${t}${f.cases.length > 1 ? ` (${sideN(f, k)})` : ''}</span>`).join('<br>')}</td>
+        <td class="num score">${f.cases.length}</td><td>${esc(f.states.slice(0, 4).join(', '))}${f.states.length > 4 ? ` <span class="muted">+${f.states.length - 4}</span>` : ''}</td><td class="areas">${esc(f.areas[0] || '')}<span class="l2">${f.areas.length > 1 ? esc(f.areas[1]) + (f.areas.length > 2 ? ` +${f.areas.length - 2} more` : '') : '&nbsp;'}</span></td>
+        <td class="contact">${f.phone ? esc(f.phone) : ''}<span class="l2">${f.email ? esc(f.email) : f.phone ? '' : '<span class="muted">On the docket</span>'}</span></td></tr>` +
+        (fopen === f.id ? `<tr class="record-row"><td colspan="7"><div class="firm-cases"><h3>Cases in this snapshot</h3><ul>${f.list.map((l) => `<li><span class="grade g-${l.grade}">${l.grade}</span><a href="#cases/${encodeURIComponent(l.id)}">${esc(l.title)}</a><span class="muted">${short(l.date)}, ${esc(l.city)}, ${esc((l.f.areas || []).map(L.areaLabel)[0] || '')}</span></li>`).join('')}</ul>${f.address ? `<p class="muted">${esc(f.address)}</p>` : ''}</div></td></tr>` : '')).join('');
     };
     $('fq').oninput = draw;
     $('fs').onchange = draw;

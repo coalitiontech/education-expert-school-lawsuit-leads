@@ -230,13 +230,18 @@ test('an empty answer never replaces a good pull', async () => {
 test('court feed down: archive from earlier scans still counts, exit 0', async () => {
   const ws = workspace(); let m = await mock();
   await collect(ws, m); await m.close();
-  m = await mock({ rss: () => ({ status: 503 }) });
-  const r = await collect(ws, m);
-  await m.close();
-  assert.equal(r.code, 0, r.out);
-  assert.equal(r.rss.status, 'down');
-  assert.equal(r.rss.leads, 3);
-  assert.equal(r.cl.status, 'ok');
+  for (const status of [503, 404]) {
+    m = await mock({ rss: () => ({ status }) });
+    const r = await collect(ws, m);
+    await m.close();
+    assert.equal(r.code, 0, r.out);
+    assert.equal(r.rss.status, 'down', `feed ${status}`);
+    assert.equal(r.rss.leads, 3, `feed ${status}`);
+    assert.equal(r.cl.status, 'ok');
+    // The leads must come from the archive, not from a crash that falls back to the last pull.
+    assert.doesNotMatch(r.out, /Cannot read|TypeError/, `feed ${status}: ${r.out}`);
+    assert.match(r.out, /njd-rss: 0 new entries, [1-9]\d* in archive/, `feed ${status}`);
+  }
 });
 
 test('court feed stalled: newest entry over 4 days old shows as delayed', async () => {

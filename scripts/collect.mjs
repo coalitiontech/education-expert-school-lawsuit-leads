@@ -205,7 +205,7 @@ const SOURCES = [
       const ent = (s) => s.replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCharCode(parseInt(h, 16))).replace(/&amp;/g, '&').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
       const tag = (s, t) => ent((s.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`)) || [])[1] || '');
       let added = 0;
-      for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+      for (const m of (xml || '').matchAll(/<item>([\s\S]*?)<\/item>/g)) {
         const it = m[1]; const guid = tag(it, 'guid'); if (!guid || arch[guid]) continue;
         arch[guid] = { title: tag(it, 'title'), link: tag(it, 'link'), entry: (tag(it, 'description').match(/^\[([^\]]+)\]/) || [])[1] || '', date: new Date(tag(it, 'pubDate')).toISOString().slice(0, 10) };
         added++;

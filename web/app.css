@@ -197,6 +197,7 @@ h1, h2, h3 { color: var(--ink); margin: 0; font-family: var(--sans); }
 .tools { display: flex; gap: 12px; align-items: center; margin: 14px 0 12px; }
 .tools input { width: 300px; padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--surface); }
 .tools .btn { margin-left: auto; }
+.tools select { padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; }
 .firms td.who { min-width: 240px; }
 .firms td.areas { min-width: 240px; max-width: 320px; white-space: normal; }
 .firm-cases { padding: 14px 18px 16px; }

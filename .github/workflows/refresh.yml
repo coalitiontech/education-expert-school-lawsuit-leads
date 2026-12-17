@@ -10,7 +10,8 @@
 #      attorney lookups are never lost.
 #   5. Build and check the page (opens with the password, enough cases, no plain text),
 #      then publish. Skipped when step 3 had nothing to publish.
-#   6. Mark the run failed when a person should look, so GitHub emails the repo owner.
+#   6. Push with scripts/publish.sh, which merges saved history if main moved during the scan.
+#   7. Mark the run failed when a person should look, so GitHub emails the repo owner.
 #
 # Logs and the run summary are public (public repo): they carry counts and statuses only.
 # Secrets needed: SITE_PASSWORD, COURTLISTENER_TOKEN (Settings > Secrets and variables > Actions).
@@ -41,11 +42,11 @@ jobs:
     steps:
       # Check out main as it is now, not the commit the run was queued on: a run that waited
       # behind another one would otherwise build old code and clash with that run's history.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -86,18 +87,7 @@ jobs:
 
       - name: Push
         if: always() && steps.collect.outcome == 'success'
-        run: |
-          for i in 1 2 3; do
-            git pull -q --rebase --autostash origin main && git push -q origin HEAD:main && exit 0
-            sleep $((i * 10))
-          done
-          echo "::error::Could not push after 3 tries"; exit 1
-
-      - name: Ask Pages to rebuild
-        if: steps.page.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" --silent || echo "::warning::Pages rebuild request failed; the push itself usually triggers one"
+        run: bash scripts/publish.sh "${{ steps.page.outcome == 'success' && 'yes' || 'no' }}"
 
       - name: Report
         if: always()

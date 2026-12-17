@@ -39,7 +39,11 @@ jobs:
       COURTLISTENER_TOKEN: ${{ secrets.COURTLISTENER_TOKEN }}
       CI: 'true'
     steps:
+      # Check out main as it is now, not the commit the run was queued on: a run that waited
+      # behind another one would otherwise build old code and clash with that run's history.
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - uses: actions/setup-node@v4
         with:

@@ -4,7 +4,7 @@ A password-protected dashboard of new lawsuits against schools, districts, colle
 
 Every new school case needs an education expert sooner or later. Plaintiff counsel retains one early; defense counsel needs one to answer the standard-of-care question. Federal filings, New Jersey's federal docket feed and New Jersey state court records are public, so each new case becomes a lead with a filing date, a court, the claims, the attorneys of record, a grade, the client's matching services and a drafted letter to each side's counsel.
 
-**Live site:** https://hamzaaslamcoalition.github.io/education-expert-school-lawsuit-leads/ (password required)
+**Live site:** https://coalitiontech.github.io/education-expert-school-lawsuit-leads/ (password required)
 
 **Refreshed twice a day.** A scheduled GitHub Actions job collects new cases at about 6 am and 6 pm Eastern and republishes the page. Counts, the grade spread and the state of each source are on the Sources tab. The first real pull, on Dec 16, 2026, found 162 federal lawsuits against schools filed Nov 16 to Dec 16, with 95 law firms; 136 search results where no school was being sued and 7 duplicate filings were left out. New Jersey state court cases need the manual eCourts export described below.
 
